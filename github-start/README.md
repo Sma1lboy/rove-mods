@@ -5,7 +5,7 @@ title/body with `gh`, then `kobe api add` creates the task, worktree, and
 engine session with the issue as the first prompt.
 
 ```bash
-kobe plugin install Sma1lboy/kobe-plugins/github-start
+rove plugin install Sma1lboy/rove-plugins/github-start
 cd ~/your/repo
 kobe plugin action invoke kobe.github-start.start https://github.com/owner/repo/issues/123
 ```

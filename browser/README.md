@@ -7,7 +7,7 @@ embedded terminal with no graphics-protocol support. Mouse, keyboard,
 scrolling, even video.
 
 ```bash
-kobe plugin install Sma1lboy/kobe-plugins/browser    # self-provisions carbonyl into the plugin dir
+rove plugin install Sma1lboy/rove-plugins/browser    # self-provisions carbonyl into the plugin dir
 
 kobe plugin pane open kobe.browser.browse    # URL via the host's input dialog (enter = last URL / home)
 kobe plugin action invoke kobe.browser.open localhost:5173         # open a URL

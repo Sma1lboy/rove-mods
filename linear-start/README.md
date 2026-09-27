@@ -5,7 +5,7 @@ otherwise) — or name one directly — and kobe starts a task on the issue's
 Linear branch with the issue body as the first prompt.
 
 ```bash
-kobe plugin install Sma1lboy/kobe-plugins/linear-start
+rove plugin install Sma1lboy/rove-plugins/linear-start
 echo 'LINEAR_API_KEY=lin_api_…' > "$(kobe plugin config-dir kobe.linear-start)/.env"
 
 cd ~/your/repo

@@ -10,7 +10,7 @@ installed globally), so the install self-provisions it into the plugin's
 own directory the way the browser plugin provisions Chromium.
 
 ```bash
-kobe plugin install Sma1lboy/kobe-plugins/image
+rove plugin install Sma1lboy/rove-plugins/image
 
 kobe plugin action invoke kobe.image.open ~/shot.png   # or just press
                                                        # enter on an image

@@ -1,4 +1,4 @@
-# kobe-plugins
+# rove-plugins
 
 Official plugins for [kobe](https://github.com/Sma1lboy/kobe) — the
 terminal-native multiplexer for AI coding agents. Each subdirectory is one
@@ -6,14 +6,14 @@ plugin (a `kobe-plugin.toml` manifest + the commands it runs); install any of
 them straight from this repo:
 
 ```bash
-kobe plugin install Sma1lboy/kobe-plugins/notify            # desktop/ntfy notifications on agent events
-kobe plugin install Sma1lboy/kobe-plugins/github-start      # start a task from a GitHub issue/PR
-kobe plugin install Sma1lboy/kobe-plugins/worktree-include  # copy .env-style files into new worktrees
-kobe plugin install Sma1lboy/kobe-plugins/linear-start      # start a task from a Linear issue (fzf picker)
-kobe plugin install Sma1lboy/kobe-plugins/lazygit           # lazygit in its own tab (or split)
-kobe plugin install Sma1lboy/kobe-plugins/browser           # Chromium in a split pane (carbonyl, self-provisioned)
-kobe plugin install Sma1lboy/kobe-plugins/video             # play any video as ANSI/ASCII characters in a tab
-kobe plugin install Sma1lboy/kobe-plugins/image             # preview an image in a split (half-block cells, GIFs too)
+rove plugin install Sma1lboy/rove-plugins/notify            # desktop/ntfy notifications on agent events
+rove plugin install Sma1lboy/rove-plugins/github-start      # start a task from a GitHub issue/PR
+rove plugin install Sma1lboy/rove-plugins/worktree-include  # copy .env-style files into new worktrees
+rove plugin install Sma1lboy/rove-plugins/linear-start      # start a task from a Linear issue (fzf picker)
+rove plugin install Sma1lboy/rove-plugins/lazygit           # lazygit in its own tab (or split)
+rove plugin install Sma1lboy/rove-plugins/browser           # Chromium in a split pane (carbonyl, self-provisioned)
+rove plugin install Sma1lboy/rove-plugins/video             # play any video as ANSI/ASCII characters in a tab
+rove plugin install Sma1lboy/rove-plugins/image             # preview an image in a split (half-block cells, GIFs too)
 ```
 
 These plugins are written in TypeScript on

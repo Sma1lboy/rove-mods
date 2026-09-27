@@ -12,7 +12,7 @@ Two looks (`KOBE_VIDEO_MODE` in the plugin `.env`):
 - `ascii` — luminance-ramp ASCII (` .:-=+*#%@`) with truecolor: the toy look
 
 ```bash
-kobe plugin install Sma1lboy/kobe-plugins/video
+rove plugin install Sma1lboy/rove-plugins/video
 
 kobe plugin pane open kobe.video.play                       # built-in demo source
 kobe plugin action invoke kobe.video.open ~/Movies/clip.mp4 # play a file

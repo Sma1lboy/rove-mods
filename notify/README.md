@@ -6,7 +6,7 @@ prompt. Optionally pushes the same message to an [ntfy](https://ntfy.sh) topic
 so it reaches your phone.
 
 ```bash
-kobe plugin install Sma1lboy/kobe-plugins/notify
+rove plugin install Sma1lboy/rove-plugins/notify
 kobe plugin action invoke kobe.notify.test        # smoke-test it
 ```
 

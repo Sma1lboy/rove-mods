@@ -8,7 +8,7 @@ Two ways in, because a full-screen git TUI wants room but a quick stage
 doesn't warrant losing sight of the chat:
 
 ```bash
-kobe plugin install Sma1lboy/kobe-plugins/lazygit
+rove plugin install Sma1lboy/rove-plugins/lazygit
 
 kobe plugin pane open kobe.lazygit.git     # its own tab (default)
 kobe plugin pane open kobe.lazygit.split   # split beside the engine

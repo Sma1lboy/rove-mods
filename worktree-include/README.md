@@ -6,7 +6,7 @@ This plugin watches `worktree.created` and copies files matching the repo's
 worktree.
 
 ```bash
-kobe plugin install Sma1lboy/kobe-plugins/worktree-include
+rove plugin install Sma1lboy/rove-plugins/worktree-include
 echo '.env*' >> ~/your/repo/.worktreeinclude
 ```
 
