@@ -14,6 +14,7 @@ rove plugin install Sma1lboy/rove-plugins/lazygit           # lazygit in its own
 rove plugin install Sma1lboy/rove-plugins/browser           # Chromium in a split pane (carbonyl, self-provisioned)
 rove plugin install Sma1lboy/rove-plugins/video             # play any video as ANSI/ASCII characters in a tab
 rove plugin install Sma1lboy/rove-plugins/image             # preview an image in a split (half-block cells, GIFs too)
+rove plugin install Sma1lboy/rove-plugins/github-flow       # a board of a repo's open issues and PRs, by step (Rove >= 0.9.317)
 ```
 
 These plugins are written in TypeScript on

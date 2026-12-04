@@ -1,0 +1,267 @@
+// GitHub Flow: a board of one repo's open issues and PRs, by the step each is at,
+// with the Rove session working on it. gh is the only source for GitHub state.
+// Protocol: JSON lines on stdio. stdout is the protocol; log to stderr.
+import { execFile } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { basename, join } from "node:path"
+import { createInterface } from "node:readline"
+
+const CARDS_PER_COLUMN = 10
+const REFRESH_MS = 90_000
+
+// ---- board: pure -----------------------------------------------------------
+
+function checks(rollup = []) {
+  const state = (c) => c.conclusion || c.state || c.status || ""
+  if (rollup.some((c) => /FAIL|ERROR|TIMED_OUT|CANCELLED/.test(state(c)))) return "failing"
+  if (rollup.some((c) => /PENDING|QUEUED|IN_PROGRESS|EXPECTED/.test(state(c)))) return "running"
+  return rollup.some((c) => state(c) === "SUCCESS") ? "passing" : "none"
+}
+
+/** Sort issues and PRs into the four columns. `sessions` are Rove's, already filtered to this repo. */
+export function board(issues, prs, sessions) {
+  const closing = new Set(prs.flatMap((pr) => (pr.closingIssuesReferences ?? []).map((i) => i.number)))
+  const sessionOf = {
+    issue: (n) => sessions.find((s) => new RegExp(`^#${n}\\b`).test(s.title)),
+    pr: (pr) => sessions.find((s) => s.prStatus?.number === pr.number || s.branch === pr.headRefName),
+  }
+  const cols = { todo: [], doing: [], fix: [], ready: [] }
+  for (const issue of issues) {
+    if (closing.has(issue.number)) continue
+    const session = sessionOf.issue(issue.number)
+    cols[session ? "doing" : "todo"].push({ kind: "issue", ...issue, session })
+  }
+  for (const pr of prs) {
+    const ci = checks(pr.statusCheckRollup)
+    const why = pr.isDraft
+      ? "draft"
+      : pr.reviewDecision === "CHANGES_REQUESTED"
+        ? "changes requested"
+        : ci === "failing"
+          ? "checks failing"
+          : null
+    const note = why ?? (pr.reviewDecision === "APPROVED" ? "approved" : ci === "running" ? "checks running" : ci === "passing" ? "checks passing" : "awaiting review")
+    cols[why ? "fix" : "ready"].push({ kind: "pr", ...pr, session: sessionOf.pr(pr), note, tone: why ? (why === "draft" ? "muted" : "warning") : "success" })
+  }
+  return cols
+}
+
+function selfCheck() {
+  const assert = (ok, what) => {
+    if (!ok) throw new Error(`self-check: ${what}`)
+  }
+  const cols = board(
+    [{ number: 1, title: "new" }, { number: 2, title: "dispatched" }, { number: 3, title: "has a PR" }],
+    [
+      { number: 10, headRefName: "fix/three", closingIssuesReferences: [{ number: 3 }], statusCheckRollup: [{ conclusion: "FAILURE" }] },
+      { number: 11, headRefName: "feat/x", statusCheckRollup: [{ conclusion: "SUCCESS" }, { conclusion: "SKIPPED" }] },
+    ],
+    [{ title: "#2 dispatched", branch: "fix/two" }, { title: "three", branch: "fix/three" }],
+  )
+  assert(cols.todo.map((c) => c.number).join() === "1", "an untouched issue waits to be dispatched")
+  assert(cols.doing[0]?.session?.branch === "fix/two", "a dispatched issue shows its session")
+  assert(cols.fix[0]?.number === 10 && cols.fix[0].session?.title === "three", "a red PR needs work and names its session")
+  assert(cols.ready[0]?.note === "checks passing", "a green PR is ready")
+  assert(!cols.todo.concat(cols.doing).some((c) => c.number === 3), "an issue with an open PR is the PR's card")
+  console.log("ok")
+}
+
+if (process.argv.includes("--check")) {
+  selfCheck()
+  process.exit(0)
+}
+
+// ---- host ------------------------------------------------------------------
+
+const configDir = process.env.ROVE_PLUGIN_CONFIG_DIR ?? ""
+const envFile = join(configDir, ".env")
+const rove = process.env.ROVE_BIN_PATH ?? "rove"
+const script = join(import.meta.dirname, "gh-flow.sh")
+
+function readRepo() {
+  if (!existsSync(envFile)) return ""
+  return readFileSync(envFile, "utf8").match(/^GH_FLOW_REPO=(.*)$/m)?.[1].trim() ?? ""
+}
+
+function saveRepo(path) {
+  const rest = existsSync(envFile) ? readFileSync(envFile, "utf8").split("\n").filter((l) => l && !l.startsWith("GH_FLOW_REPO=")) : []
+  mkdirSync(configDir, { recursive: true })
+  writeFileSync(envFile, `${[...rest, `GH_FLOW_REPO=${path}`].join("\n")}\n`, { mode: 0o600 })
+}
+
+const sh = (cmd, args, cwd) =>
+  new Promise((resolve) => {
+    execFile(cmd, args, { cwd, timeout: 60_000, maxBuffer: 16 << 20, env: { ...process.env, ROVE_PLUGIN_INVOKE_CWD: cwd ?? "" } }, (err, stdout, stderr) =>
+      resolve(err ? { error: (stderr || err.message).trim().split("\n").slice(-1)[0], missing: err.code === "ENOENT" } : { out: stdout }),
+    )
+  })
+
+const json = async (cmd, args, cwd) => {
+  const res = await sh(cmd, args, cwd)
+  if (res.out === undefined) return res
+  try {
+    return { value: JSON.parse(res.out) }
+  } catch {
+    return { error: `${cmd} did not answer with JSON` }
+  }
+}
+
+const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`)
+const text = (t, extra = {}) => ({ type: "text", text: t, ...extra })
+const button = (key, label, tone) => ({ type: "button", key, label, ...(tone ? { tone } : {}) })
+const pane = (children) => send({ type: "pane", id: "main", title: "Board", tree: { type: "box", gap: 2, children } })
+
+let repo = readRepo()
+let notice = ""
+let workspaces = []
+let picking = !repo
+
+function ago(iso) {
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000))
+  if (mins < 60) return `${mins}m`
+  return mins < 60 * 48 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`
+}
+
+async function sessions() {
+  const res = await json(rove, ["api", "list"])
+  return res.value?.tasks ?? []
+}
+
+async function drawSetup(problem) {
+  const all = await sessions()
+  workspaces = [...new Map(all.filter((t) => t.repoId?.startsWith("github.com/")).map((t) => [t.repo, t.repoId.slice("github.com/".length)])).entries()].slice(0, 12)
+  pane([
+    text("Pick the repository this board follows", { bold: true }),
+    ...(problem ? [text(problem, { tone: "warning" })] : []),
+    ...(workspaces.length
+      ? [
+          text("Your Rove workspaces on GitHub", { tone: "muted" }),
+          { type: "box", direction: "row", gap: 1, children: workspaces.map(([, name], i) => button(`ws:${i}`, name.slice(0, 40))) },
+        ]
+      : []),
+    text(workspaces.length ? "Or the path of a local clone" : "The path of a local clone", { tone: "muted" }),
+    { type: "input", key: "repo", placeholder: "/path/to/repo", value: repo },
+    ...(repo ? [button("cancel", "Cancel", "muted")] : []),
+  ])
+}
+
+function card(item) {
+  const who = `${item.author?.login ? `${item.author.login} · ` : ""}${item.updatedAt ? ago(item.updatedAt) : ""}`
+  const closes = (item.closingIssuesReferences ?? []).map((i) => `#${i.number}`).join(" ")
+  return {
+    type: "box",
+    border: true,
+    padding: 1,
+    gap: 1,
+    children: [
+      text(item.title),
+      {
+        type: "box",
+        direction: "row",
+        gap: 1,
+        children: [
+          text(`#${item.number}`, { tone: "muted", chip: true }),
+          ...(item.kind === "pr" ? [text(item.note, { tone: item.tone, chip: true })] : []),
+          ...(closes ? [text(`closes ${closes}`, { tone: "muted", small: true })] : []),
+          text(who, { tone: "muted", small: true }),
+        ],
+      },
+      ...(item.session ? [text(`${item.session.status === "in_progress" ? "●" : "○"} ${item.session.title}`, { tone: "info", small: true })] : []),
+      ...(item.kind === "issue" && !item.session ? [button(`go:${item.number}`, "Dispatch")] : []),
+    ],
+  }
+}
+
+function column(title, items, empty) {
+  return {
+    type: "box",
+    grow: true,
+    tint: true,
+    padding: 1,
+    gap: 1,
+    children: [
+      { type: "box", direction: "row", gap: 1, children: [text(title, { bold: true, small: true }), text(String(items.length), { tone: "muted", small: true })] },
+      ...(items.length ? items.slice(0, CARDS_PER_COLUMN).map(card) : [text(empty, { tone: "muted", small: true })]),
+      ...(items.length > CARDS_PER_COLUMN ? [text(`+${items.length - CARDS_PER_COLUMN} more`, { tone: "muted", small: true })] : []),
+    ],
+  }
+}
+
+let drawing = false
+let again = false
+async function draw() {
+  if (drawing) {
+    again = true
+    return
+  }
+  drawing = true
+  try {
+    if (picking) return await drawSetup()
+    if (!existsSync(repo)) return await drawSetup(`${repo} is gone.`)
+    const issues = await json("gh", ["issue", "list", "--state", "open", "--limit", "50", "--json", "number,title,author,updatedAt"], repo)
+    if (issues.missing) return pane([text("GitHub CLI is not installed", { bold: true }), text("Install it from https://cli.github.com , run `gh auth login`, then press Retry.", { tone: "muted" }), button("refresh", "Retry")])
+    if (issues.error && /auth login|not logged/i.test(issues.error)) return pane([text("GitHub CLI is not signed in", { bold: true }), text("Run `gh auth login` in a terminal, then press Retry.", { tone: "muted" }), button("refresh", "Retry")])
+    if (issues.error) return await drawSetup(`${repo}: ${issues.error}`)
+    const prs = await json("gh", ["pr", "list", "--state", "open", "--limit", "50", "--json", "number,title,author,updatedAt,headRefName,isDraft,reviewDecision,statusCheckRollup,closingIssuesReferences"], repo)
+    const mine = (await sessions()).filter((t) => t.repo === repo)
+    const cols = board(issues.value, prs.value ?? [], mine)
+    const name = mine.find((t) => t.repoId)?.repoId.replace(/^github\.com\//, "") ?? basename(repo)
+    pane([
+      { type: "box", direction: "row", gap: 1, children: [text(name, { bold: true }), button("refresh", "Refresh"), button("pick", "Change repo")] },
+      ...(notice ? [text(notice, { tone: "info" })] : []),
+      ...(prs.error ? [text(`PRs: ${prs.error}`, { tone: "error" })] : []),
+      {
+        type: "box",
+        direction: "row",
+        gap: 1,
+        children: [
+          column("Issue · to dispatch", cols.todo, "No open issue is waiting."),
+          column("Issue · in progress", cols.doing, "No session is on an issue."),
+          column("PR · needs work", cols.fix, "No PR needs work."),
+          column("PR · ready to merge", cols.ready, "No PR is ready."),
+        ],
+      },
+    ])
+  } finally {
+    drawing = false
+    if (again) {
+      again = false
+      draw()
+    }
+  }
+}
+
+async function dispatch(n) {
+  notice = `Dispatching #${n}…`
+  draw()
+  const res = await sh("bash", [script, "dispatch", n], repo)
+  notice = res.error ? `#${n}: ${res.error}` : `#${n} is now a session.`
+  draw()
+}
+
+async function choose(path) {
+  const top = await sh("git", ["rev-parse", "--show-toplevel"], existsSync(path) ? path : undefined)
+  if (!existsSync(path) || top.error) return drawSetup(`${path} is not a git repository.`)
+  repo = top.out.trim()
+  saveRepo(repo)
+  picking = false
+  notice = ""
+  draw()
+}
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line)
+  if (msg.type === "event") return draw()
+  const key = String(msg.key ?? "")
+  if (msg.type === "submit" && key === "repo") return choose(String(msg.value).trim())
+  if (msg.type !== "press") return
+  if (key === "refresh") draw()
+  else if (key === "pick" || key === "cancel") {
+    picking = key === "pick"
+    draw()
+  } else if (key.startsWith("ws:")) choose(workspaces[Number(key.slice(3))]?.[0] ?? "")
+  else if (key.startsWith("go:")) dispatch(key.slice(3))
+})
+send({ type: "subscribe", events: ["task.created", "task.deleted", "task.pr-changed"] })
+setInterval(draw, REFRESH_MS)
+draw()

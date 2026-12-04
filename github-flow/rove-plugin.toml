@@ -1,0 +1,32 @@
+# A board of one repo's open GitHub issues and PRs. gh is the only source of truth:
+# no Kanban mod, no daemon issue store. Pick the repo in the board itself.
+id = "rove.github-flow"
+name = "GitHub Flow"
+version = "0.4.0"
+min_rove_version = "0.9.317"
+icon = "icon.svg"
+description = "A board of a repo's open issues and PRs by step, with the session working on each. Dispatch an issue to a new session."
+platforms = ["macos", "linux"]
+
+[mod]
+command = ["node", "mod.mjs"]
+
+[[settings]]
+key = "GH_FLOW_REPO"
+label = "Repo path"
+type = "string"
+
+[[actions]]
+id = "issues"
+title = "List open GitHub issues"
+command = ["bash", "gh-flow.sh", "issues"]
+
+[[actions]]
+id = "prs"
+title = "List open GitHub PRs"
+command = ["bash", "gh-flow.sh", "prs"]
+
+[[actions]]
+id = "dispatch"
+title = "Dispatch a GitHub issue to a new task"
+command = ["bash", "gh-flow.sh", "dispatch"]
