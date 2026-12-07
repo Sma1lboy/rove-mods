@@ -187,6 +187,31 @@ function column(title, items, empty) {
   }
 }
 
+let data = null
+
+// Paint from the last fetch, so a notice or a press shows at once instead of after a round of gh.
+function render() {
+  const { issues, prs, mine } = data
+  const cols = board(issues.value, prs.value ?? [], mine)
+  const name = mine.find((t) => t.repoId)?.repoId.replace(/^github\.com\//, "") ?? basename(repo)
+  pane([
+    { type: "box", direction: "row", gap: 1, children: [text(name, { bold: true }), button("refresh", "Refresh"), button("pick", "Change repo")] },
+    ...(notice ? [text(notice, { tone: "info" })] : []),
+    ...(prs.error ? [text(`PRs: ${prs.error}`, { tone: "error" })] : []),
+    {
+      type: "box",
+      direction: "row",
+      gap: 1,
+      children: [
+        column("Issue · to dispatch", cols.todo, "No open issue is waiting."),
+        column("Issue · in progress", cols.doing, "No session is on an issue."),
+        column("PR · needs work", cols.fix, "No PR needs work."),
+        column("PR · ready to merge", cols.ready, "No PR is ready."),
+      ],
+    },
+  ])
+}
+
 let drawing = false
 let again = false
 async function draw() {
@@ -198,30 +223,18 @@ async function draw() {
   try {
     if (picking) return await drawSetup()
     if (!existsSync(repo)) return await drawSetup(`${repo} is gone.`)
-    const issues = await json("gh", ["issue", "list", "--state", "open", "--limit", "50", "--json", "number,title,author,updatedAt"], repo)
+    if (data) render()
+    else pane([text("Loading…", { tone: "muted" })])
+    const [issues, prs, all] = await Promise.all([
+      json("gh", ["issue", "list", "--state", "open", "--limit", "50", "--json", "number,title,author,updatedAt"], repo),
+      json("gh", ["pr", "list", "--state", "open", "--limit", "50", "--json", "number,title,author,updatedAt,headRefName,isDraft,reviewDecision,statusCheckRollup,closingIssuesReferences"], repo),
+      sessions(),
+    ])
     if (issues.missing) return pane([text("GitHub CLI is not installed", { bold: true }), text("Install it from https://cli.github.com , run `gh auth login`, then press Retry.", { tone: "muted" }), button("refresh", "Retry")])
     if (issues.error && /auth login|not logged/i.test(issues.error)) return pane([text("GitHub CLI is not signed in", { bold: true }), text("Run `gh auth login` in a terminal, then press Retry.", { tone: "muted" }), button("refresh", "Retry")])
     if (issues.error) return await drawSetup(`${repo}: ${issues.error}`)
-    const prs = await json("gh", ["pr", "list", "--state", "open", "--limit", "50", "--json", "number,title,author,updatedAt,headRefName,isDraft,reviewDecision,statusCheckRollup,closingIssuesReferences"], repo)
-    const mine = (await sessions()).filter((t) => t.repo === repo)
-    const cols = board(issues.value, prs.value ?? [], mine)
-    const name = mine.find((t) => t.repoId)?.repoId.replace(/^github\.com\//, "") ?? basename(repo)
-    pane([
-      { type: "box", direction: "row", gap: 1, children: [text(name, { bold: true }), button("refresh", "Refresh"), button("pick", "Change repo")] },
-      ...(notice ? [text(notice, { tone: "info" })] : []),
-      ...(prs.error ? [text(`PRs: ${prs.error}`, { tone: "error" })] : []),
-      {
-        type: "box",
-        direction: "row",
-        gap: 1,
-        children: [
-          column("Issue · to dispatch", cols.todo, "No open issue is waiting."),
-          column("Issue · in progress", cols.doing, "No session is on an issue."),
-          column("PR · needs work", cols.fix, "No PR needs work."),
-          column("PR · ready to merge", cols.ready, "No PR is ready."),
-        ],
-      },
-    ])
+    data = { issues, prs, mine: all.filter((t) => t.repo === repo) }
+    if (!picking) render()
   } finally {
     drawing = false
     if (again) {
@@ -246,6 +259,7 @@ async function choose(path) {
   saveRepo(repo)
   picking = false
   notice = ""
+  data = null
   draw()
 }
 
