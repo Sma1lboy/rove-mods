@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Usage: gh-flow.sh issues | prs | dispatch <issue-number>
-# Runs in the repo the user invoked the action from (ROVE_PLUGIN_INVOKE_CWD).
+# Runs in the repo the user invoked the action from (ROVE_MOD_INVOKE_CWD; ROVE_PLUGIN_* on Rove before the rename).
 set -euo pipefail
 
-cd "${ROVE_PLUGIN_INVOKE_CWD:-$PWD}"
+cd "${ROVE_MOD_INVOKE_CWD:-${ROVE_PLUGIN_INVOKE_CWD:-$PWD}}"
 
 cmd="${1:-}"
 case "$cmd" in
@@ -19,7 +19,7 @@ case "$cmd" in
     n="${2:?usage: dispatch <issue-number>}"
     repo_path="$(git rev-parse --show-toplevel)"
     title="$(gh issue view "$n" --json title --jq .title)"
-    prompt_dir="${ROVE_PLUGIN_STATE_DIR:-${TMPDIR:-/tmp}}"
+    prompt_dir="${ROVE_MOD_STATE_DIR:-${ROVE_PLUGIN_STATE_DIR:-${TMPDIR:-/tmp}}}"
     mkdir -p "$prompt_dir"
     prompt="$prompt_dir/dispatch-$n.md"
     gh issue view "$n" --json number,title,body,url --jq '

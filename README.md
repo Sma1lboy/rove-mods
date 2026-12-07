@@ -1,10 +1,12 @@
-# rove-plugins
+# rove-mods
 
-Official mods for [Rove](https://github.com/Sma1lboy/rove) . Each folder is one mod: a `rove-plugin.toml` manifest and the files it runs. Install one straight from this repo, or from the Market tab of Rove's Mods page.
+Official mods for [Rove](https://github.com/Sma1lboy/rove) . Each folder is one mod: a `rove-mod.toml` manifest and the files it runs. Install one straight from this repo, or from the Market tab of Rove's Mods page.
 
 ```bash
-rove plugin install Sma1lboy/rove-plugins/github-flow
+rove mod install Sma1lboy/rove-mods/github-flow
 ```
+
+On a Rove from before the rename to mods, the command is `rove plugin` and the repo path is `Sma1lboy/rove-plugins`. Each mod here also keeps a `rove-plugin.toml` for those versions.
 
 | Mod | What it does |
 |---|---|
@@ -12,9 +14,9 @@ rove plugin install Sma1lboy/rove-plugins/github-flow
 
 The eight older mods (notify, github-start, worktree-include, linear-start, lazygit, browser, video, image) were written for a manifest format Rove no longer reads, so they were removed. They are still in this repo's git history.
 
-To write your own, read the [authoring reference](https://github.com/Sma1lboy/rove/blob/main/docs/PLUGIN-AUTHORING.md) and use `github-flow` as the example. While you work on it:
+To write your own, read the [authoring reference](https://github.com/Sma1lboy/rove/blob/main/docs/MOD-AUTHORING.md) and use `github-flow` as the example. While you work on it:
 
 ```bash
-rove plugin link ./my-mod     # register your working directory
-rove plugin log <id>          # see what it printed
+rove mod link ./my-mod     # register your working directory
+rove mod log <id>          # see what it printed
 ```

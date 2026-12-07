@@ -3,7 +3,7 @@
 A board of one repository's open issues and pull requests, by the step each is at, with the Rove session working on it. It draws the same in the TUI and the web.
 
 ```bash
-rove plugin install Sma1lboy/rove-plugins/github-flow
+rove mod install Sma1lboy/rove-mods/github-flow
 ```
 
 Needs Rove 0.9.317 or newer, `node`, and the GitHub CLI signed in (`gh auth login`).

@@ -73,7 +73,7 @@ if (process.argv.includes("--check")) {
 
 // ---- host ------------------------------------------------------------------
 
-const configDir = process.env.ROVE_PLUGIN_CONFIG_DIR ?? ""
+const configDir = process.env.ROVE_MOD_CONFIG_DIR ?? process.env.ROVE_PLUGIN_CONFIG_DIR ?? ""
 const envFile = join(configDir, ".env")
 const rove = process.env.ROVE_BIN_PATH ?? "rove"
 const script = join(import.meta.dirname, "gh-flow.sh")
@@ -91,7 +91,7 @@ function saveRepo(path) {
 
 const sh = (cmd, args, cwd) =>
   new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: 60_000, maxBuffer: 16 << 20, env: { ...process.env, ROVE_PLUGIN_INVOKE_CWD: cwd ?? "" } }, (err, stdout, stderr) =>
+    execFile(cmd, args, { cwd, timeout: 60_000, maxBuffer: 16 << 20, env: { ...process.env, ROVE_MOD_INVOKE_CWD: cwd ?? "" } }, (err, stdout, stderr) =>
       resolve(err ? { error: (stderr || err.message).trim().split("\n").slice(-1)[0], missing: err.code === "ENOENT" } : { out: stdout }),
     )
   })
