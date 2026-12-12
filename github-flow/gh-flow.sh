@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: gh-flow.sh issues | prs | dispatch <issue-number>
+# Usage: gh-flow.sh issues | prs | dispatch <issue-number> [--command engine] [--model model]
 # Runs in the repo the user invoked the action from (ROVE_MOD_INVOKE_CWD; ROVE_PLUGIN_* on Rove before the rename).
 set -euo pipefail
 
@@ -16,7 +16,7 @@ case "$cmd" in
       --jq '.[] | "#\(.number)\t\(if .isDraft then "[draft] " else "" end)\(.title)\t\(.headRefName)"'
     ;;
   dispatch)
-    n="${2:?usage: dispatch <issue-number>}"
+    n="${2:?usage: dispatch <issue-number> [--command engine] [--model model]}"
     repo_path="$(git rev-parse --show-toplevel)"
     title="$(gh issue view "$n" --json title --jq .title)"
     prompt_dir="${ROVE_MOD_STATE_DIR:-${ROVE_PLUGIN_STATE_DIR:-${TMPDIR:-/tmp}}}"
@@ -27,10 +27,18 @@ case "$cmd" in
       + "When done: commit in the repo'\''s existing message style (no AI or Claude attribution), "
       + "run the repo'\''s checks, then `gh pr create` with a body containing `Closes #\(.number)`."
     ' > "$prompt"
-    "${ROVE_BIN_PATH:-rove}" api add --repo "$repo_path" --title "#$n $title" --prompt-file "$prompt"
+    shift 2
+    args=(api add --repo "$repo_path" --title "#$n $title" --prompt-file "$prompt")
+    while (( $# )); do
+      case "$1" in
+        --command|--model) args+=("$1" "${2:?missing dispatch option value}"); shift 2 ;;
+        *) echo "unknown dispatch option: $1" >&2; exit 2 ;;
+      esac
+    done
+    "${ROVE_BIN_PATH:-rove}" "${args[@]}"
     ;;
   *)
-    echo "usage: gh-flow.sh issues | prs | dispatch <issue-number>" >&2
+    echo "usage: gh-flow.sh issues | prs | dispatch <issue-number> [--command engine] [--model model]" >&2
     exit 2
     ;;
 esac

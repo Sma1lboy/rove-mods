@@ -10,6 +10,8 @@ Needs Rove 0.9.317 or newer, `node`, and the GitHub CLI signed in (`gh auth logi
 
 Open **GitHub Flow** in the rail and pick the repository: one of your Rove workspaces, or the path of a local clone. No file to edit.
 
+Use **Harness** and **Model** above the columns to choose how new issues run. Pick a suggestion from Rove or type a model ID and press Enter. Switching harnesses clears the model. The board remembers your choices across restarts and repository changes. Choose **Repo default** to clear both overrides.
+
 | Column | What is in it |
 |---|---|
 | Issue · to dispatch | open issues nobody is on; **Dispatch** starts a session on one |
