@@ -6,11 +6,11 @@ A board of one repository's open issues and pull requests, by the step each is a
 rove mod install Sma1lboy/rove-mods/github-flow
 ```
 
-Needs Rove 0.9.317 or newer, `node`, and the GitHub CLI signed in (`gh auth login`).
+Needs Rove 0.9.334 or newer, `node`, and the GitHub CLI signed in (`gh auth login`).
 
 Open **GitHub Flow** in the rail and pick the repository: one of your Rove workspaces, or the path of a local clone. No file to edit.
 
-Under **Dispatch with**, open the first control to choose a harness and the second to choose a model. A check mark identifies the current selection. **Default** follows the harness configuration. Choosing a specific ID pins that model, even if the default changes later. Choose **Other…** to enter a model ID and press Enter.
+Under **Dispatch with**, open the first popup menu to choose a harness and the second to choose a model. The board stays in place as you browse. Press Esc or click outside to dismiss the menu. A check mark identifies the current selection. **Default** follows the harness configuration. Choosing a specific ID pins that model, even if the default changes later. Choose **Other…** to enter a model ID and press Enter.
 
 The board combines Rove's suggestions with the configured default when available. It reads the top-level Codex `model` in `~/.codex/config.toml`, Claude's `ANTHROPIC_MODEL` or `~/.claude/settings.json`, and Antigravity's `~/.gemini/antigravity-cli/settings.json`. Project or profile overrides can affect the model a session actually uses.
 

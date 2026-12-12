@@ -10,7 +10,7 @@ On a Rove from before the rename to mods, the command is `rove plugin` and the r
 
 | Mod | What it does |
 |---|---|
-| [github-flow](./github-flow) | A board of one repository's open issues and pull requests, by the step each is at, with the Rove session working on it. Needs Rove 0.9.317 or newer. |
+| [github-flow](./github-flow) | A board of one repository's open issues and pull requests, by the step each is at, with the Rove session working on it. Needs Rove 0.9.334 or newer. |
 
 The eight older mods (notify, github-start, worktree-include, linear-start, lazygit, browser, video, image) were written for a manifest format Rove no longer reads, so they were removed. They are still in this repo's git history.
 
