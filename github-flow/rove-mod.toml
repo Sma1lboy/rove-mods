@@ -2,7 +2,7 @@
 # no Kanban mod, no daemon issue store. Pick the repo in the board itself.
 id = "rove.github-flow"
 name = "GitHub Flow"
-version = "0.5.0"
+version = "0.5.1"
 min_rove_version = "0.9.317"
 icon = "icon.svg"
 description = "A board of a repo's open issues and PRs by step, with the session working on each. Dispatch an issue to a new session."
