@@ -1,6 +1,7 @@
 // GitHub Flow: a board of one repo's open issues and PRs, by the step each is at,
 // with the Rove session working on it. gh is the only source for GitHub state.
 // Protocol: JSON lines on stdio. stdout is the protocol; log to stderr.
+import { createHash } from "node:crypto"
 import { execFile } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -118,6 +119,14 @@ function selfCheck() {
   assert(withDefaults(catalog, "A").defaultModel === "a", "resolve a configured display name")
   assert(withDefaults(catalog, "b").models.length === 2, "deduplicate configured model")
   assert(withDefaults(catalog, "new").models[0].id === "new", "offer missing default explicitly")
+  const prefs = { engine: "one", model: "b" }
+  const menus = dispatchMenus([{ id: "one" }], catalog.models, prefs, "a")
+  assert(menus.harness.items[1].checked && menus.model.items[2].checked, "current overrides")
+  assert(menus.model.other.key === "custom" && menus.actions.size === 5, "distinct menu keys")
+  const reversed = dispatchMenus([], [...catalog.models].reverse(), prefs, "a")
+  assert(reversed.actions.get(menus.model.items[2].key).id === "b", "catalog reorder keeps option identity")
+  const large = dispatchMenus([{ id: "one" }], Array.from({ length: 1200 }, (_, i) => ({ id: String(i) })), prefs, "a")
+  assert(large.actions.size === 1023 && large.model.items.at(-1).checked, "keep the pinned model within the budget")
   console.log("ok")
 }
 
@@ -256,29 +265,24 @@ function readChoice() {
 
 let choice = readChoice()
 let engines = []
-let menu = ""
-let custom = false
-let page = 0
-const pageSize = 8
+let actions = new Map()
 const row = (...children) => ({ type: "box", direction: "row", gap: 1, children })
 const selectedEngine = () => engines.find((e) => e.id === choice.engine)
-function options() {
-  if (menu === "engine") return engines
+function modelOptions() {
   const models = selectedEngine()?.models ?? []
   return choice.model && !models.some((m) => m.id === choice.model)
     ? [{ id: choice.model }, ...models]
     : models
 }
 
-function select(id) {
-  const next = menu === "engine"
+function select(kind, id) {
+  const next = kind === "engine"
     ? { engine: id, model: id && id === choice.engine ? choice.model : "" }
     : { ...choice, model: id }
   try {
     mkdirSync(stateDir, { recursive: true })
     writeFileSync(choiceFile, JSON.stringify(next), { mode: 0o600 })
     choice = next
-    menu = ""
     notice = ""
   } catch (err) {
     notice = "Could not save dispatch settings: " + err.message
@@ -290,39 +294,47 @@ function shortLabel(id) {
   return id.length > 38 ? id.slice(0, 18) + "…" + id.slice(-19) : id
 }
 
+function dispatchMenus(engines, models, choice, defaultModel) {
+  const actions = new Map()
+  const entry = (kind, id, label) => {
+    const scope = kind === "model" ? choice.engine : ""
+    const hash = createHash("sha256").update(JSON.stringify([scope, id])).digest("hex").slice(0, 24)
+    const key = kind + ":" + hash
+    actions.set(key, { kind, id })
+    return { key, label: shortLabel(label), checked: choice[kind] === id }
+  }
+  // Reserve two defaults and the custom field in the shared 1,024-entry budget.
+  const harnesses = engines.slice(0, 1021)
+  const limit = 1021 - harnesses.length
+  const visible = models.slice(0, limit)
+  if (limit && choice.model && !visible.some(({ id }) => id === choice.model)) {
+    visible.splice(limit - 1, 1, { id: choice.model })
+  }
+  const harness = {
+    type: "menu", key: "engine", label: shortLabel(choice.engine || "Repo default"),
+    items: [entry("engine", "", "Repo default"), ...harnesses.map(({ id }) => entry("engine", id, id))],
+  }
+  const model = {
+    type: "menu", key: "model", label: shortLabel(choice.model || defaultModel || "Default model"),
+    items: [
+      entry("model", "", defaultModel ? `Default (${defaultModel})` : "Default"),
+      ...visible.map(({ id }) => entry("model", id, id)),
+    ],
+    other: { key: "custom", label: "Other…", placeholder: "Enter a model ID and press Enter" },
+  }
+  return { harness, model, actions }
+}
+
 function picker() {
   const engine = selectedEngine()
-  const model = choice.model || engine?.defaultModel || "Default model"
-  const trigger = (key, label) => button(key, shortLabel(label) + (menu === key ? " ▴" : " ▾"))
-  const controls = [
-    row(text("Dispatch with", { bold: true }), trigger("engine", choice.engine || "Repo default"), trigger("model", model)),
-  ]
-  if (model.length > 38) controls.push(text(model, { small: true }))
+  const menus = dispatchMenus(engines, modelOptions(), choice, engine?.defaultModel)
+  actions = menus.actions
+  const controls = [row(text("Dispatch with", { bold: true }), menus.harness, menus.model)]
+  const model = choice.model || engine?.defaultModel
+  if (model?.length > 38) controls.push(text(model, { small: true }))
   if (!engines.length || (choice.engine && !engine)) {
     controls.push(text(choice.engine ? "Selected harness unavailable. Refresh or choose another harness." : "Harness list unavailable. Press Refresh to retry.", { tone: "warning" }))
   }
-  if (!menu) return controls
-  const isModel = menu === "model"
-  const current = isModel ? choice.model : choice.engine
-  const option = (key, id, label) => button(key, (current === id ? "✓ " : "") + shortLabel(label))
-  const items = options()
-  const start = page * pageSize
-  const fallback = engine?.defaultModel ? `Default (${engine.defaultModel})` : "Default"
-  const children = [
-    text(isModel ? (choice.engine ? `Model for ${choice.engine}` : "Model") : "Harness", { bold: true, small: true }),
-    row(
-      option("reset", "", isModel ? fallback : "Repo default"),
-      ...items.slice(start, start + pageSize).map(({ id }, i) => option("option:" + (start + i), id, id)),
-      ...(isModel ? [button("other", custom ? "Cancel" : "Other…")] : []),
-    ),
-  ]
-  if (items.length > pageSize) children.push(row(
-    ...(page ? [button("prev", "Previous")] : []),
-    text(`${page + 1} / ${Math.ceil(items.length / pageSize)}`, { tone: "muted" }),
-    ...(start + pageSize < items.length ? [button("next", "Next")] : []),
-  ))
-  if (isModel && custom) children.push({ type: "input", key: "custom", placeholder: "Enter a model ID and press Enter" })
-  controls.push({ type: "box", border: true, padding: 1, gap: 1, children })
   return controls
 }
 
@@ -374,7 +386,7 @@ async function draw() {
     if (issues.missing) return pane([text("GitHub CLI is not installed", { bold: true }), text("Install it from https://cli.github.com , run `gh auth login`, then press Retry.", { tone: "muted" }), button("refresh", "Retry")])
     if (issues.error && /auth login|not logged/i.test(issues.error)) return pane([text("GitHub CLI is not signed in", { bold: true }), text("Run `gh auth login` in a terminal, then press Retry.", { tone: "muted" }), button("refresh", "Retry")])
     if (issues.error) return await drawSetup(`${repo}: ${issues.error}`)
-    if (!menu || !engines.length) engines = (catalog.value?.engines ?? []).map((engine) => withDefaults(engine))
+    engines = (catalog.value?.engines ?? []).map((engine) => withDefaults(engine))
     data = { issues, prs, mine: all.filter((t) => t.repo === repo) }
     if (!picking) render()
   } finally {
@@ -411,40 +423,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.type === "event") return draw()
   const key = String(msg.key ?? "")
   if (msg.type === "submit" && key === "repo") return choose(String(msg.value).trim())
-  if (msg.type === "submit" && key === "custom" && menu === "model" && custom) {
+  if (msg.type === "submit" && key === "custom") {
     const id = String(msg.value ?? "").trim()
-    if (id) select(id)
+    if (id) select("model", id)
     return
   }
   if (msg.type !== "press") return
-  if (key === "engine" || key === "model") {
-    menu = menu === key ? "" : key
-    custom = false
-    const current = menu === "engine" ? choice.engine : choice.model
-    const index = options().findIndex((item) => item.id === current)
-    page = Math.floor(Math.max(0, index) / pageSize)
-    return render()
-  }
-  if (menu === "model" && key === "other") {
-    custom = !custom
-    return render()
-  }
-  if (menu && key === "reset") return select("")
-  if (menu && key.startsWith("option:")) {
-    const item = options()[Number(key.slice(7))]
-    if (item) select(item.id)
-    return
-  }
-  if (menu && (key === "prev" || key === "next")) {
-    if (key === "next" && (page + 1) * pageSize < options().length) page++
-    if (key === "prev" && page > 0) page--
-    return render()
-  }
+  const action = actions.get(key)
+  if (action) return select(action.kind, action.id)
   if (key === "refresh") {
-    menu = ""
     draw()
   } else if (key === "pick" || key === "cancel") {
-    menu = ""
     picking = key === "pick"
     draw()
   } else if (key.startsWith("ws:")) choose(workspaces[Number(key.slice(3))]?.[0] ?? "")
