@@ -46,6 +46,13 @@ export function board(issues, prs, sessions) {
   return cols
 }
 
+function dispatchArgs(n, { engine, model }) {
+  const args = ["dispatch", String(n)]
+  if (engine) args.push("--command", engine)
+  if (model) args.push("--model", model)
+  return args
+}
+
 function selfCheck() {
   const assert = (ok, what) => {
     if (!ok) throw new Error(`self-check: ${what}`)
@@ -63,6 +70,13 @@ function selfCheck() {
   assert(cols.fix[0]?.number === 10 && cols.fix[0].session?.title === "three", "a red PR needs work and names its session")
   assert(cols.ready[0]?.note === "checks passing", "a green PR is ready")
   assert(!cols.todo.concat(cols.doing).some((c) => c.number === 3), "an issue with an open PR is the PR's card")
+  const checkArgs = (engine, model, flags) =>
+    assert(JSON.stringify(dispatchArgs(7, { engine, model })) === JSON.stringify(["dispatch", "7", ...flags]), "dispatch " + flags.join(" "))
+  checkArgs("", "", [])
+  checkArgs("codex", "", ["--command", "codex"])
+  checkArgs("", "custom", ["--model", "custom"])
+  checkArgs("codex", "gpt-6.3-astra", ["--command", "codex", "--model", "gpt-6.3-astra"])
+  checkArgs("claude", "claude-sonnet-5-5", ["--command", "claude", "--model", "claude-sonnet-5-5"])
   console.log("ok")
 }
 
@@ -187,6 +201,73 @@ function column(title, items, empty) {
   }
 }
 
+const stateDir = process.env.ROVE_MOD_STATE_DIR ?? process.env.ROVE_PLUGIN_STATE_DIR ?? configDir
+const choiceFile = join(stateDir, "dispatch.json")
+function readChoice() {
+  try {
+    const { engine, model } = JSON.parse(readFileSync(choiceFile, "utf8"))
+    if (typeof engine === "string" && typeof model === "string") return { engine, model }
+  } catch (err) {
+    if (err.code !== "ENOENT") console.error(err.message)
+  }
+  return { engine: "", model: "" }
+}
+
+let choice = readChoice()
+let engines = []
+let menu = ""
+let page = 0
+const pageSize = 8
+const row = (...children) => ({ type: "box", direction: "row", gap: 1, children })
+const selectedEngine = () => engines.find((e) => e.id === choice.engine)
+const options = () => menu === "engine" ? engines : selectedEngine()?.models ?? []
+
+function select(id) {
+  const next = menu === "engine"
+    ? { engine: id, model: id && id === choice.engine ? choice.model : "" }
+    : { ...choice, model: id }
+  try {
+    mkdirSync(stateDir, { recursive: true })
+    writeFileSync(choiceFile, JSON.stringify(next), { mode: 0o600 })
+    choice = next
+    menu = ""
+    notice = ""
+  } catch (err) {
+    notice = "Could not save dispatch settings: " + err.message
+  }
+  render()
+}
+
+function shortLabel(id) {
+  return id.length > 40 ? id.slice(0, 19) + "…" + id.slice(-20) : id
+}
+
+function picker() {
+  const controls = [
+    row(text("Dispatch with", { bold: true }),
+      button("engine", shortLabel("Harness · " + (choice.engine || "Repo default"))),
+      button("model", shortLabel("Model · " + (choice.model || "Default")))),
+  ]
+  if (choice.model.length > 32) controls.push(text(choice.model, { small: true }))
+  if (!engines.length || (choice.engine && !selectedEngine())) {
+    controls.push(text(choice.engine ? "Selected harness unavailable. Refresh or choose another harness." : "Harness list unavailable. Press Refresh to retry.", { tone: "warning" }))
+  }
+  if (!menu) return controls
+  const items = options()
+  const start = page * pageSize
+  controls.push(row(
+    button("reset", menu === "engine" ? "Repo default" : "Default model"),
+    ...items.slice(start, start + pageSize).map(({ id }, i) => button("option:" + (start + i), shortLabel(id))),
+  ))
+  if (items.length > pageSize) controls.push(row(
+    ...(page ? [button("prev", "Previous")] : []),
+    text(`${page + 1} / ${Math.ceil(items.length / pageSize)}`, { tone: "muted" }),
+    ...(start + pageSize < items.length ? [button("next", "Next")] : []),
+  ))
+  if (menu === "model") controls.push({ type: "input", key: "custom", placeholder: "Enter a model ID and press Enter" })
+  return controls
+}
+
 let data = null
 
 // Paint from the last fetch, so a notice or a press shows at once instead of after a round of gh.
@@ -196,6 +277,7 @@ function render() {
   const name = mine.find((t) => t.repoId)?.repoId.replace(/^github\.com\//, "") ?? basename(repo)
   pane([
     { type: "box", direction: "row", gap: 1, children: [text(name, { bold: true }), button("refresh", "Refresh"), button("pick", "Change repo")] },
+    ...picker(),
     ...(notice ? [text(notice, { tone: "info" })] : []),
     ...(prs.error ? [text(`PRs: ${prs.error}`, { tone: "error" })] : []),
     {
@@ -225,14 +307,16 @@ async function draw() {
     if (!existsSync(repo)) return await drawSetup(`${repo} is gone.`)
     if (data) render()
     else pane([text("Loading…", { tone: "muted" })])
-    const [issues, prs, all] = await Promise.all([
+    const [issues, prs, all, catalog] = await Promise.all([
       json("gh", ["issue", "list", "--state", "open", "--limit", "50", "--json", "number,title,author,updatedAt"], repo),
       json("gh", ["pr", "list", "--state", "open", "--limit", "50", "--json", "number,title,author,updatedAt,headRefName,isDraft,reviewDecision,statusCheckRollup,closingIssuesReferences"], repo),
       sessions(),
+      json(rove, ["api", "engine-list"]),
     ])
     if (issues.missing) return pane([text("GitHub CLI is not installed", { bold: true }), text("Install it from https://cli.github.com , run `gh auth login`, then press Retry.", { tone: "muted" }), button("refresh", "Retry")])
     if (issues.error && /auth login|not logged/i.test(issues.error)) return pane([text("GitHub CLI is not signed in", { bold: true }), text("Run `gh auth login` in a terminal, then press Retry.", { tone: "muted" }), button("refresh", "Retry")])
     if (issues.error) return await drawSetup(`${repo}: ${issues.error}`)
+    if (!menu || !engines.length) engines = catalog.value?.engines ?? []
     data = { issues, prs, mine: all.filter((t) => t.repo === repo) }
     if (!picking) render()
   } finally {
@@ -245,9 +329,10 @@ async function draw() {
 }
 
 async function dispatch(n) {
+  if (choice.engine && !selectedEngine()) return render()
   notice = `Dispatching #${n}…`
   draw()
-  const res = await sh("bash", [script, "dispatch", n], repo)
+  const res = await sh("bash", [script, ...dispatchArgs(n, choice)], repo)
   notice = res.error ? `#${n}: ${res.error}` : `#${n} is now a session.`
   draw()
 }
@@ -268,9 +353,29 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.type === "event") return draw()
   const key = String(msg.key ?? "")
   if (msg.type === "submit" && key === "repo") return choose(String(msg.value).trim())
+  if (msg.type === "submit" && key === "custom" && menu === "model") return select(String(msg.value).trim())
   if (msg.type !== "press") return
-  if (key === "refresh") draw()
-  else if (key === "pick" || key === "cancel") {
+  if (key === "engine" || key === "model") {
+    menu = menu === key ? "" : key
+    page = 0
+    return render()
+  }
+  if (menu && key === "reset") return select("")
+  if (menu && key.startsWith("option:")) {
+    const item = options()[Number(key.slice(7))]
+    if (item) select(item.id)
+    return
+  }
+  if (menu && (key === "prev" || key === "next")) {
+    if (key === "next" && (page + 1) * pageSize < options().length) page++
+    if (key === "prev" && page > 0) page--
+    return render()
+  }
+  if (key === "refresh") {
+    menu = ""
+    draw()
+  } else if (key === "pick" || key === "cancel") {
+    menu = ""
     picking = key === "pick"
     draw()
   } else if (key.startsWith("ws:")) choose(workspaces[Number(key.slice(3))]?.[0] ?? "")
