@@ -10,7 +10,11 @@ Needs Rove 0.9.317 or newer, `node`, and the GitHub CLI signed in (`gh auth logi
 
 Open **GitHub Flow** in the rail and pick the repository: one of your Rove workspaces, or the path of a local clone. No file to edit.
 
-Use **Harness** and **Model** above the columns to choose how new issues run. Pick a suggestion from Rove or type a model ID and press Enter. Switching harnesses clears the model. The board remembers your choices across restarts and repository changes. Choose **Repo default** to clear both overrides.
+Under **Dispatch with**, open the first control to choose a harness and the second to choose a model. A check mark identifies the current selection. **Default** follows the harness configuration. Choosing a specific ID pins that model, even if the default changes later. Choose **Other…** to enter a model ID and press Enter.
+
+The board combines Rove's suggestions with the configured default when available. It reads the top-level Codex `model` in `~/.codex/config.toml`, Claude's `ANTHROPIC_MODEL` or `~/.claude/settings.json`, and Antigravity's `~/.gemini/antigravity-cli/settings.json`. Project or profile overrides can affect the model a session actually uses.
+
+Switching harnesses resets the model to **Default**. The board remembers your choices across restarts and repository changes. Choose **Repo default** to clear both overrides.
 
 | Column | What is in it |
 |---|---|

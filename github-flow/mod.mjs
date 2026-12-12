@@ -3,6 +3,7 @@
 // Protocol: JSON lines on stdio. stdout is the protocol; log to stderr.
 import { execFile } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { basename, join } from "node:path"
 import { createInterface } from "node:readline"
 
@@ -53,6 +54,40 @@ function dispatchArgs(n, { engine, model }) {
   return args
 }
 
+// Only the root model applies. A profile or plugin may also have a model key.
+function codexModel(toml) {
+  const root = toml.split(/^\s*\[/m, 1)[0]
+  return root.match(/^[ \t]*model\s*=\s*(?:"([^"]+)"|'([^']+)')\s*(?:#.*)?$/m)?.slice(1).find(Boolean)
+}
+
+function configuredModel(id) {
+  try {
+    if (id === "codex") {
+      const dir = process.env.CODEX_HOME || join(homedir(), ".codex")
+      return codexModel(readFileSync(join(dir, "config.toml"), "utf8"))
+    }
+    if (id === "claude") {
+      const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude")
+      return process.env.ANTHROPIC_MODEL || JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")).model
+    }
+    if (id === "antigravity" || id === "agy") {
+      return JSON.parse(readFileSync(join(homedir(), ".gemini/antigravity-cli/settings.json"), "utf8")).model
+    }
+  } catch {
+    // Optional local settings. The engine can still resolve its own default.
+  }
+}
+
+function withDefaults(engine, configured = configuredModel(engine.id)) {
+  const models = engine.models ?? []
+  const value = engine.defaultModel || configured
+  const name = typeof value === "string" ? value.trim() : ""
+  const defaultModel = models.find((m) => m.id === name || m.label === name)?.id ?? name
+  const ids = new Set([defaultModel, ...models.map((m) => m.id)])
+  ids.delete("")
+  return { ...engine, defaultModel, models: [...ids].map((id) => ({ id })) }
+}
+
 function selfCheck() {
   const assert = (ok, what) => {
     if (!ok) throw new Error(`self-check: ${what}`)
@@ -77,6 +112,12 @@ function selfCheck() {
   checkArgs("", "custom", ["--model", "custom"])
   checkArgs("codex", "gpt-6.3-astra", ["--command", "codex", "--model", "gpt-6.3-astra"])
   checkArgs("claude", "claude-sonnet-5-5", ["--command", "claude", "--model", "claude-sonnet-5-5"])
+  assert(codexModel('# model = "old"\nmodel = "current" # active\n[profiles.test]\nmodel = "other"') === "current", "root Codex model")
+  assert(!codexModel('[profiles.test]\nmodel = "other"'), "ignore profile overrides")
+  const catalog = { models: [{ id: "a", label: "A" }, { id: "b" }] }
+  assert(withDefaults(catalog, "A").defaultModel === "a", "resolve a configured display name")
+  assert(withDefaults(catalog, "b").models.length === 2, "deduplicate configured model")
+  assert(withDefaults(catalog, "new").models[0].id === "new", "offer missing default explicitly")
   console.log("ok")
 }
 
@@ -216,11 +257,18 @@ function readChoice() {
 let choice = readChoice()
 let engines = []
 let menu = ""
+let custom = false
 let page = 0
 const pageSize = 8
 const row = (...children) => ({ type: "box", direction: "row", gap: 1, children })
 const selectedEngine = () => engines.find((e) => e.id === choice.engine)
-const options = () => menu === "engine" ? engines : selectedEngine()?.models ?? []
+function options() {
+  if (menu === "engine") return engines
+  const models = selectedEngine()?.models ?? []
+  return choice.model && !models.some((m) => m.id === choice.model)
+    ? [{ id: choice.model }, ...models]
+    : models
+}
 
 function select(id) {
   const next = menu === "engine"
@@ -239,32 +287,42 @@ function select(id) {
 }
 
 function shortLabel(id) {
-  return id.length > 40 ? id.slice(0, 19) + "…" + id.slice(-20) : id
+  return id.length > 38 ? id.slice(0, 18) + "…" + id.slice(-19) : id
 }
 
 function picker() {
+  const engine = selectedEngine()
+  const model = choice.model || engine?.defaultModel || "Default model"
+  const trigger = (key, label) => button(key, shortLabel(label) + (menu === key ? " ▴" : " ▾"))
   const controls = [
-    row(text("Dispatch with", { bold: true }),
-      button("engine", shortLabel("Harness · " + (choice.engine || "Repo default"))),
-      button("model", shortLabel("Model · " + (choice.model || "Default")))),
+    row(text("Dispatch with", { bold: true }), trigger("engine", choice.engine || "Repo default"), trigger("model", model)),
   ]
-  if (choice.model.length > 32) controls.push(text(choice.model, { small: true }))
-  if (!engines.length || (choice.engine && !selectedEngine())) {
+  if (model.length > 38) controls.push(text(model, { small: true }))
+  if (!engines.length || (choice.engine && !engine)) {
     controls.push(text(choice.engine ? "Selected harness unavailable. Refresh or choose another harness." : "Harness list unavailable. Press Refresh to retry.", { tone: "warning" }))
   }
   if (!menu) return controls
+  const isModel = menu === "model"
+  const current = isModel ? choice.model : choice.engine
+  const option = (key, id, label) => button(key, (current === id ? "✓ " : "") + shortLabel(label))
   const items = options()
   const start = page * pageSize
-  controls.push(row(
-    button("reset", menu === "engine" ? "Repo default" : "Default model"),
-    ...items.slice(start, start + pageSize).map(({ id }, i) => button("option:" + (start + i), shortLabel(id))),
-  ))
-  if (items.length > pageSize) controls.push(row(
+  const fallback = engine?.defaultModel ? `Default (${engine.defaultModel})` : "Default"
+  const children = [
+    text(isModel ? (choice.engine ? `Model for ${choice.engine}` : "Model") : "Harness", { bold: true, small: true }),
+    row(
+      option("reset", "", isModel ? fallback : "Repo default"),
+      ...items.slice(start, start + pageSize).map(({ id }, i) => option("option:" + (start + i), id, id)),
+      ...(isModel ? [button("other", custom ? "Cancel" : "Other…")] : []),
+    ),
+  ]
+  if (items.length > pageSize) children.push(row(
     ...(page ? [button("prev", "Previous")] : []),
     text(`${page + 1} / ${Math.ceil(items.length / pageSize)}`, { tone: "muted" }),
     ...(start + pageSize < items.length ? [button("next", "Next")] : []),
   ))
-  if (menu === "model") controls.push({ type: "input", key: "custom", placeholder: "Enter a model ID and press Enter" })
+  if (isModel && custom) children.push({ type: "input", key: "custom", placeholder: "Enter a model ID and press Enter" })
+  controls.push({ type: "box", border: true, padding: 1, gap: 1, children })
   return controls
 }
 
@@ -316,7 +374,7 @@ async function draw() {
     if (issues.missing) return pane([text("GitHub CLI is not installed", { bold: true }), text("Install it from https://cli.github.com , run `gh auth login`, then press Retry.", { tone: "muted" }), button("refresh", "Retry")])
     if (issues.error && /auth login|not logged/i.test(issues.error)) return pane([text("GitHub CLI is not signed in", { bold: true }), text("Run `gh auth login` in a terminal, then press Retry.", { tone: "muted" }), button("refresh", "Retry")])
     if (issues.error) return await drawSetup(`${repo}: ${issues.error}`)
-    if (!menu || !engines.length) engines = catalog.value?.engines ?? []
+    if (!menu || !engines.length) engines = (catalog.value?.engines ?? []).map((engine) => withDefaults(engine))
     data = { issues, prs, mine: all.filter((t) => t.repo === repo) }
     if (!picking) render()
   } finally {
@@ -353,11 +411,22 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.type === "event") return draw()
   const key = String(msg.key ?? "")
   if (msg.type === "submit" && key === "repo") return choose(String(msg.value).trim())
-  if (msg.type === "submit" && key === "custom" && menu === "model") return select(String(msg.value).trim())
+  if (msg.type === "submit" && key === "custom" && menu === "model" && custom) {
+    const id = String(msg.value ?? "").trim()
+    if (id) select(id)
+    return
+  }
   if (msg.type !== "press") return
   if (key === "engine" || key === "model") {
     menu = menu === key ? "" : key
-    page = 0
+    custom = false
+    const current = menu === "engine" ? choice.engine : choice.model
+    const index = options().findIndex((item) => item.id === current)
+    page = Math.floor(Math.max(0, index) / pageSize)
+    return render()
+  }
+  if (menu === "model" && key === "other") {
+    custom = !custom
     return render()
   }
   if (menu && key === "reset") return select("")
